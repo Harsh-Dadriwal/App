@@ -34,7 +34,7 @@ const PERKS: Array<{ icon: keyof typeof Feather.glyphMap; title: string; text: s
   { icon: "trending-up", title: "Save every month", text: "Join a savings plan and get bonus points at maturity." },
   { icon: "gift", title: "Wallet and referral rewards", text: "Earn rewards when friends you invite join." },
   { icon: "pie-chart", title: "Track your budget", text: "Keep your project spending in one place." },
-  { icon: "users", title: "Verified electricians & architects", text: "Find trusted professionals for your project." }
+  { icon: "users", title: "Your own electrician & architect", text: "Add your site and the shop assigns verified professionals to it." }
 ];
 
 // Optional: the web app's address, so password-reset and confirmation emails open its /auth page.

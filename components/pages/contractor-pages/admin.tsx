@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { listOrderRequests, listQuotations } from "@/lib/backend/modules/shop-gateway";
 import { listServiceRequests } from "@/lib/backend/modules/service-requests-gateway";
+import { listManagedSites } from "@/lib/backend/modules/sites-gateway";
 import {
   CardGrid,
   DataCard,
@@ -35,6 +36,10 @@ export function AdminDashboardPage() {
     const result = await listQuotations();
     return { data: result.data?.quotations ?? [], error: result.error };
   }, []);
+  const sites = useRows(async () => {
+    const result = await listManagedSites();
+    return { data: result.data?.sites ?? [], error: result.error };
+  }, []);
   const serviceRequests = useRows(async () => {
     const result = await listServiceRequests();
     return { data: result.data?.requests ?? [], error: result.error };
@@ -45,11 +50,14 @@ export function AdminDashboardPage() {
   const activeOrders = orders.data.filter((order) => order.status === "confirmed" || order.status === "ready").length;
   const newQuotations = quotations.data.filter((quotation) => quotation.status === "requested").length;
   const openService = serviceRequests.data.filter((request) => request.status === "open").length;
+  const sitesToVerify = sites.data.filter((site) => site.verification_status === "pending").length;
   const nextStep =
     newOrders > 0
       ? { href: "/admin/orders", label: `Confirm ${newOrders} new order${newOrders === 1 ? "" : "s"}` }
       : newQuotations > 0
         ? { href: "/admin/quotations", label: `Price ${newQuotations} quotation request${newQuotations === 1 ? "" : "s"}` }
+        : sitesToVerify > 0
+          ? { href: "/admin/sites", label: `Verify ${sitesToVerify} new site${sitesToVerify === 1 ? "" : "s"}` }
         : pendingVerifications > 0
           ? { href: "/admin/users", label: `Review ${pendingVerifications} pending verification${pendingVerifications === 1 ? "" : "s"}` }
           : null;
@@ -62,6 +70,7 @@ export function AdminDashboardPage() {
           { label: "Orders in progress", value: activeOrders },
           { label: "Quotation requests", value: newQuotations },
           { label: "Open service requests", value: openService },
+          { label: "Sites to verify", value: sitesToVerify },
           { label: "Users", value: users.data.length },
           { label: "Pending verifications", value: pendingVerifications }
         ]}

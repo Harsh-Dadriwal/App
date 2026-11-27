@@ -43,6 +43,8 @@ export function screenForNotification(data: Record<string, unknown> | null | und
       return "quotations";
     case "selections":
       return "selections";
+    case "sites":
+      return "team";
     case "service_requests":
       return "service-requests";
     case "partner_incentives":

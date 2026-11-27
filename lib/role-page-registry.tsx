@@ -37,6 +37,8 @@ const MyOrdersPage = lazyPage(() => import("@/components/pages/shop-pages").then
 const ShopPage = lazyPage(() => import("@/components/pages/shop-pages").then((m) => m.ShopPage));
 const AdminQuotationsPage = lazyPage(() => import("@/components/pages/quotation-pages").then((m) => m.AdminQuotationsPage));
 const QuotationsPage = lazyPage(() => import("@/components/pages/quotation-pages").then((m) => m.QuotationsPage));
+const CustomerTeamPage = lazyPage(() => import("@/components/pages/site-pages").then((m) => m.CustomerTeamPage));
+const AdminSitesPage = lazyPage(() => import("@/components/pages/site-pages").then((m) => m.AdminSitesPage));
 const AdminSelectionsPage = lazyPage(() => import("@/components/pages/selection-pages").then((m) => m.AdminSelectionsPage));
 const SelectionsPage = lazyPage(() => import("@/components/pages/selection-pages").then((m) => m.SelectionsPage));
 const AccountPage = lazyPage(() => import("@/components/pages/account-page").then((m) => m.AccountPage));
@@ -63,10 +65,8 @@ export const rolePageRegistry: RolePageRegistry = {
     quotations: { title: "Quotations", component: <QuotationsPage shopHref="/customer/shop" ordersHref="/customer/orders" /> },
     selections: { title: "Selections", component: <SelectionsPage ordersHref="/customer/orders" quotationsHref="/customer/quotations" /> },
     "service-requests": { title: "Complaints & Installation", component: <CustomerServiceRequestsPage /> },
-    professionals: {
-      title: "Electricians & Architects",
-      component: <DirectoryPage roles={[USER_ROLE.ELECTRICIAN, USER_ROLE.ARCHITECT]} />
-    },
+    // Customers see only the professionals assigned to their own (verified) sites.
+    team: { title: "My Electrician & Architect", component: <CustomerTeamPage /> },
     handymen: {
       title: "Handymen & Trades",
       showsRoles: HANDYMAN_TRADES,
@@ -137,6 +137,7 @@ export const rolePageRegistry: RolePageRegistry = {
     quotations: { title: "Quotations", component: <AdminQuotationsPage /> },
     selections: { title: "Product Selections", component: <AdminSelectionsPage /> },
     "service-requests": { title: "Service Requests", component: <AdminServiceRequestsPage /> },
+    sites: { title: "Sites & Assignments", component: <AdminSitesPage /> },
     users: { title: "Users & Verification", component: <AdminUsersPage /> },
     "price-list": { title: "Price List & Stock", component: <AdminPriceListPage /> },
     fintech: { title: "Wallets, Savings & Referrals", component: <AdminFintechPage /> },

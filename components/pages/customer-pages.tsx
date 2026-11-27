@@ -20,6 +20,8 @@ import {
   useRows
 } from "@/components/data-view";
 import { getSupabaseBrowserClient } from "@mahalaxmi/core/supabase/client";
+import { listManagedSites } from "@/lib/backend/modules/sites-gateway";
+import { SITE_VERIFICATION_LABELS, type SiteVerification } from "@mahalaxmi/core/gateway/sites-gateway";
 import { roleLabels, type AppRole } from "@mahalaxmi/core/types/domain";
 
 const CUSTOMER_SITE_STEPS = [
@@ -285,7 +287,7 @@ export function CustomerSitesPage() {
     async (client) => {
       const { data, error } = await client
         .from("sites")
-        .select("id, site_code, site_name, project_type, site_address_line1, city, state, postal_code, estimated_budget, description, status")
+        .select("id, site_code, site_name, project_type, site_address_line1, city, state, postal_code, estimated_budget, description, status, verification_status, verification_note")
         .eq("customer_id", customerId)
         .order("created_at", { ascending: false });
       return { data: (data ?? []) as any[], error: error?.message ?? null };
@@ -293,6 +295,13 @@ export function CustomerSitesPage() {
     [customerId],
     { enabled: Boolean(customerId) }
   );
+
+  // Who the shop has assigned to each site (only ever the customer's own team).
+  const teams = useRows(async () => {
+    const result = await listManagedSites();
+    return { data: result.data?.sites ?? [], error: result.error };
+  }, [customerId]);
+  const teamBySite = useMemo(() => new Map(teams.data.map((site) => [site.id, site.team])), [teams.data]);
 
   const visibleSites = useMemo(() => {
     const q = siteSearch.trim().toLowerCase();
@@ -358,7 +367,7 @@ export function CustomerSitesPage() {
         return client.from("sites").update(payload).eq("id", editingSiteId);
       }
       return client.from("sites").insert(payload);
-    }, editingSiteId ? "Site updated successfully." : "Site created successfully.");
+    }, editingSiteId ? "Site updated. If you changed the address, the shop will check it again." : "Site added. The shop will verify it, then assign an electrician or architect.");
 
     if (ok) {
       resetSiteForm();
@@ -536,12 +545,23 @@ export function CustomerSitesPage() {
           >
             <CardGrid>
               {visibleSites.map((site: any) => (
-                <DataCard key={site.id} title={site.site_name} subtitle={site.project_type} meta={site.status}>
+                <DataCard key={site.id} title={site.site_name} subtitle={site.project_type} meta={SITE_VERIFICATION_LABELS[(site.verification_status ?? "pending") as SiteVerification]}>
+                  <span className={`order-status order-status--${site.verification_status === "verified" ? "delivered" : site.verification_status === "rejected" ? "cancelled" : "submitted"}`}>
+                    {SITE_VERIFICATION_LABELS[(site.verification_status ?? "pending") as SiteVerification]}
+                  </span>
+                  {site.verification_status === "pending" ? <p className="shop-muted">The shop checks every new site before assigning an electrician or architect.</p> : null}
+                  {site.verification_status === "rejected" && site.verification_note ? <p className="order-note">Shop: {site.verification_note}. Edit the details to have it checked again.</p> : null}
                   <p>{site.site_address_line1}</p>
                   <p>
                     {site.city}, {site.state}
                   </p>
                   <p>Budget: ₹{Number(site.estimated_budget ?? 0).toLocaleString("en-IN")}</p>
+                  {(teamBySite.get(site.id) ?? []).map((member) => (
+                    <p key={member.assignment_id}>
+                      {member.role === "electrician" ? "Electrician" : "Architect"}: <strong>{member.full_name}</strong>
+                      {member.phone ? <> · <a href={`tel:${member.phone}`}>{member.phone}</a></> : null}
+                    </p>
+                  ))}
                   <div className="inline-actions">
                     <button
                       type="button"

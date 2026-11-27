@@ -15,6 +15,7 @@ import { OrdersScreen, ShopScreen } from "@/screens/shop-screen";
 import { QuotationsScreen } from "@/screens/quotations-screen";
 import { SelectionsScreen } from "@/screens/selections-screen";
 import { NotificationsScreen } from "@/screens/notifications-screen";
+import { TeamScreen } from "@/screens/team-screen";
 import { registerForPushNotifications, useNotificationRouting } from "@/lib/notifications";
 import { useEffect } from "react";
 import { ServiceRequestsScreen } from "@/screens/service-requests-screen";
@@ -90,6 +91,7 @@ function AppBody() {
   if (screen === "quotations") return <QuotationsScreen />;
   if (screen === "selections") return <SelectionsScreen />;
   if (screen === "notifications") return <NotificationsScreen />;
+  if (screen === "team") return <TeamScreen />;
   if (screen === "incentives") return <IncentivesScreen />;
   if (screen === "notes") return <NotesScreen />;
   if (screen === "price-list") return <PriceListScreen />;

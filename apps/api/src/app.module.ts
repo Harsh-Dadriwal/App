@@ -23,6 +23,7 @@ import { ServiceRequestsModule } from "./modules/service-requests/service-reques
 import { OrderRequestsModule } from "./modules/order-requests/order-requests.module";
 import { QuotationsModule } from "./modules/quotations/quotations.module";
 import { SelectionsModule } from "./modules/selections/selections.module";
+import { SitesModule } from "./modules/sites/sites.module";
 
 @Module({
   imports: [
@@ -51,7 +52,8 @@ import { SelectionsModule } from "./modules/selections/selections.module";
     ServiceRequestsModule,
     OrderRequestsModule,
     QuotationsModule,
-    SelectionsModule
+    SelectionsModule,
+    SitesModule
   ],
   controllers: [HealthController]
 })

@@ -8,6 +8,7 @@ export type MobileScreen =
   | "quotations"
   | "selections"
   | "notifications"
+  | "team"
   | "incentives"
   | "notes"
   | "price-list"

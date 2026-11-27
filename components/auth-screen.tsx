@@ -22,7 +22,7 @@ const PERKS: Array<{ icon: string; title: string; text: string }> = [
   { icon: "💰", title: "Save every month", text: "Join a savings plan and get bonus points at maturity." },
   { icon: "🎁", title: "Wallet and referral rewards", text: "Earn rewards when friends you invite join." },
   { icon: "📊", title: "Track your budget", text: "Keep your project spending in one place." },
-  { icon: "👷", title: "Verified electricians & architects", text: "Find trusted professionals for your project." }
+  { icon: "👷", title: "Your own electrician & architect", text: "Add your site and the shop assigns verified professionals to it." }
 ];
 
 function normalizeUsername(value: string) {

@@ -10,3 +10,4 @@ export * from "./service-requests-gateway";
 
 export * from "./partner-incentives-gateway";
 export * from "./shop-gateway";
+export * from "./sites-gateway";

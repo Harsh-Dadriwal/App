@@ -24,6 +24,7 @@ const roleActions: Record<AppRole, Action[]> = {
     { label: "My orders", hint: "Track your orders", route: "orders", icon: "package" },
     quotations,
     { label: "Selections", hint: "Picked by your electrician", route: "selections", icon: "list" },
+    { label: "My team", hint: "Your electrician & architect", route: "team", icon: "users" },
     { label: "Complaints & installation", hint: "Get an electrician", route: "service-requests", icon: "tool" },
     notes
   ],
