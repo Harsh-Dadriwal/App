@@ -80,3 +80,7 @@ Customers raise a complaint or an installation request from **Complaints & Insta
 
 Setup: run `db/service_requests.sql` once in the Supabase SQL editor and deploy the Nest API. `SUPABASE_SERVICE_ROLE_KEY` must be set on the API, because these tables are readable only through it.
 
+
+## Legacy catalogue & payments RLS fix
+
+Setup: run `db/fix_legacy_products_inventory_rls.sql` once in the Supabase SQL editor (safe to re-run). It scopes `products` / `product_inventory` reads and supplier stock updates to the caller's tenant (they were readable/updatable by any signed-in user / any supplier), and enables RLS on `payment_records` with access only through the API's service role. Before running, check the file's header for the `tenant_id IS NULL` product check; verification queries are at the end of the file.
