@@ -8,6 +8,11 @@ import { getCorsOptions } from "./common/cors.config";
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { cors: getCorsOptions() });
+  // Behind one proxy hop (Vercel): req.ip is the client IP from X-Forwarded-For,
+  // which the per-IP OTP rate limiter keys on. Without this every user would share
+  // the proxy's bucket. Do not raise this if the API is ever exposed directly,
+  // or clients could spoof X-Forwarded-For to evade the limit.
+  app.getHttpAdapter().getInstance().set("trust proxy", 1);
   app.setGlobalPrefix("");
   app.useGlobalPipes(
     new ValidationPipe({

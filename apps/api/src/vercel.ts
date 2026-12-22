@@ -6,6 +6,9 @@ import { ExpressAdapter } from "@nestjs/platform-express";
 import { randomUUID } from "crypto";
 
 const server = express();
+// Vercel is the one proxy hop in front of this app: trust its X-Forwarded-For so
+// req.ip is the client IP, which the per-IP OTP rate limiter keys on (see main.ts).
+server.set("trust proxy", 1);
 let nestApp: any;
 let bootstrapError: any = null;
 
