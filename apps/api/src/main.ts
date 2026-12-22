@@ -7,7 +7,7 @@ import { AppModule } from "./app.module";
 import { getCorsOptions } from "./common/cors.config";
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { cors: getCorsOptions() });
+  const app = await NestFactory.create(AppModule, { cors: getCorsOptions(), rawBody: true });
   app.setGlobalPrefix("");
   app.useGlobalPipes(
     new ValidationPipe({

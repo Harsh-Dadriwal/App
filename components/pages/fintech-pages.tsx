@@ -29,6 +29,10 @@ import {
   reviewCreditRequest,
   releaseEscrowAccount
 } from "@/lib/backend/modules/monetization-gateway";
+import {
+  createRazorpayOrder,
+  verifyRazorpayPayment
+} from "@/lib/backend/modules/payments-gateway";
 
 declare global {
   interface Window {
@@ -73,6 +77,9 @@ function loadRazorpayCheckoutScript() {
 
 type RazorpayCheckoutButtonProps = {
   amount: string | number;
+  /** Server-side purpose/reference so the API resolves the authoritative amount. */
+  purpose?: string;
+  referenceId?: string;
   buttonLabel: string;
   merchantName?: string;
   description: string;
@@ -89,6 +96,8 @@ type RazorpayCheckoutButtonProps = {
 
 function RazorpayCheckoutButton({
   amount,
+  purpose,
+  referenceId,
   buttonLabel,
   merchantName,
   description,
@@ -110,17 +119,16 @@ function RazorpayCheckoutButton({
     try {
       await loadRazorpayCheckoutScript();
 
-      const res = await fetch("/api/razorpay", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ action: "createOrder", amount, receipt, notes }),
+      const { data: order, error: orderError } = await createRazorpayOrder({
+        amount: numericAmount,
+        purpose,
+        referenceId,
+        receipt,
+        notes,
       });
-      const order = await res.json();
 
-      if (!res.ok) {
-        throw new Error(order?.error ?? "Unable to start payment.");
+      if (orderError || !order) {
+        throw new Error(orderError ?? "Unable to start payment.");
       }
 
       if (!window.Razorpay) {
@@ -138,22 +146,14 @@ function RazorpayCheckoutButton({
           setLoading(true);
           setError("");
           try {
-            const verifyRes = await fetch("/api/razorpay", {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                action: "verify",
-                orderId: response.razorpay_order_id,
-                paymentId: response.razorpay_payment_id,
-                signature: response.razorpay_signature,
-              }),
+            const { data: verifyResult, error: verifyError } = await verifyRazorpayPayment({
+              orderId: response.razorpay_order_id,
+              paymentId: response.razorpay_payment_id,
+              signature: response.razorpay_signature,
             });
-            const verifyResult = await verifyRes.json();
 
-            if (!verifyRes.ok || !verifyResult.isValid) {
-              throw new Error("Payment verification failed.");
+            if (verifyError || !verifyResult?.isValid) {
+              throw new Error(verifyError ?? "Payment verification failed.");
             }
 
             await onSuccess(response.razorpay_payment_id, response.razorpay_order_id);
@@ -282,6 +282,7 @@ export function CustomerWalletPage() {
         <div className="form-actions">
           <RazorpayCheckoutButton
             amount={depositAmount}
+            purpose="wallet_topup"
             buttonLabel={`Deposit ₹${Number(depositAmount || 0).toLocaleString("en-IN")}`}
             merchantName={activeTenant?.app_name ?? "Mahalaxmi Electricals"}
             description="Wallet top-up"
@@ -589,6 +590,8 @@ export function CustomerSavingsPage() {
                     ) : (
                     <div className="inline-actions">
                       <RazorpayCheckoutButton
+                        purpose="savings_installment"
+                        referenceId={row.id}
                         amount={Math.max(
                           Number(row.expected_amount ?? 0) - Number(row.paid_amount ?? 0),
                           0,

@@ -17,6 +17,8 @@ async function bootstrap() {
     try {
       nestApp = await NestFactory.create(AppModule, new ExpressAdapter(server), {
         cors: true,
+        // Required so the Razorpay webhook can verify its HMAC over the raw body.
+        rawBody: true,
         logger: ["error", "warn"]
       });
       nestApp.setGlobalPrefix("");

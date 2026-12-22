@@ -56,11 +56,11 @@ The platform uses a modern, hybrid data-fetching model. The **Next.js Frontend**
 - Redis (Optional, for BullMQ)
 
 ### Setup
-1. Copy `.env.example` to `.env` and fill in your Supabase and Razorpay credentials.
+1. Copy `.env.example` to `.env` and fill in your Supabase credentials. Razorpay keys go on the Nest API only (see `apps/api/.env.example`).
 2. Run `npm install` from the root directory.
 
 ### Running the Application
-- **Frontend Only**: Run `npm run dev` in the root. The app will fetch data directly from Supabase. Payments will work via Next.js API routes.
+- **Frontend Only**: Run `npm run dev` in the root. The app will fetch data directly from Supabase. Payments go through the authenticated Nest API (`/api/v1/payments/razorpay/*`), so the backend must be running for checkout.
 - **Backend API**: Navigate to `apps/api` and run `npm run start:dev`. Required only for background workflows and specific data aggregations.
 
 ## Price list
@@ -69,8 +69,7 @@ The platform uses a modern, hybrid data-fetching model. The **Next.js Frontend**
 
 1. Run `db/price_list.sql` once in the Supabase SQL editor.
 2. On the Nest API (`apps/api`), set `PRICE_LIST_DRIVE_FILE_ID` to the Drive file ID of the Tally export and `GOOGLE_SERVICE_ACCOUNT_JSON` to a service account key (single line). Share the Drive file with the service account's `client_email`. `SUPABASE_SERVICE_ROLE_KEY` must also be set, because the price list tables are readable only by the API.
-3. Alternatively, leave those two empty and set `GOOGLE_DRIVE_PRODUCTS_URL` to a public direct-download link (`https://drive.google.com/uc?export=download&id=YOUR_FILE_ID`).
-4. Restart the API, open **Admin → Price List**, and select **Update from Tally**.
+3. Restart the API, open **Admin → Price List**, and select **Update from Tally**.
 
 The raw Tally export (UTF-16, `EWSRNO` / `EWCategory` / `EWGroup` / `EWItemName` / `EWMRP` / `EWFINAL` / `EWCOST` / `EWCLSTK` fields) is read as-is. A plain JSON array of stock items (`name`, `parent`, `closingRate`, `closingBalance`, ...) also works. Category images are added from the Categories tab on the web page.
 
