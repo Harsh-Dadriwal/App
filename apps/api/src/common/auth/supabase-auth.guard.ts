@@ -13,7 +13,15 @@ import { SupabaseJwtVerifier } from "./jwt-verifier";
 export const ACTOR_PROFILE_COLUMNS =
   "id, auth_user_id, default_tenant_id, username, full_name, email, phone, role, city, state, company_name, verification_status, is_admin_verified";
 
-const ACTOR_TTL_MS = 30_000;
+// How long a cached actor (incl. role) may outlive a change made outside this
+// process — e.g. an admin demoting/disabling someone directly in Supabase, which
+// cannot call invalidateActorCache() below (in-process changes already do). Kept
+// short to bound that revocation lag; the cost is at most one indexed `users`
+// lookup per active user per TTL window, negligible next to the queries each
+// request already makes. Note the tenant-membership caches
+// (tenancy/tenant-access.service.ts, tenants/tenants.service.ts) still use 30s,
+// so membership revocation can lag up to that long regardless.
+const ACTOR_TTL_MS = 10_000;
 const ACTOR_CACHE_LIMIT = 500;
 
 type CachedActor = { actor: RequestActor; expiresAt: number };

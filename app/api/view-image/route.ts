@@ -6,6 +6,19 @@ import { getS3Client, getS3BucketName } from "@/lib/s3";
 // signed links from the API, never through this public image proxy.
 const PRIVATE_PREFIXES = ["quotations/", "project-media/", "uploads/"];
 
+// Only inert raster image types are ever served from our origin. Anything else stored
+// in the bucket (SVG/HTML would be active content; a wrong or missing Content-Type
+// could be sniffed as such) gets the same 404 as a missing/private object, rather
+// than being proxied through with a client-influenced type.
+const ALLOWED_CONTENT_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/gif",
+  "image/avif"
+]);
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
@@ -42,11 +55,18 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Image body empty." }, { status: 404 });
     }
 
+    const contentType = (response.ContentType || "").split(";")[0].trim().toLowerCase();
+    if (!ALLOWED_CONTENT_TYPES.has(contentType)) {
+      return NextResponse.json({ error: "Image not found." }, { status: 404 });
+    }
+
     const bytes = await response.Body.transformToByteArray();
 
     return new NextResponse(bytes, {
       headers: {
-        "Content-Type": response.ContentType || "image/jpeg",
+        "Content-Type": contentType,
+        "Content-Disposition": "inline",
+        "X-Content-Type-Options": "nosniff",
         "Cache-Control": "public, max-age=31536000, immutable",
       },
     });
