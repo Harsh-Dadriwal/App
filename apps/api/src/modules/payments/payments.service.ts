@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   InternalServerErrorException,
+  ServiceUnavailableException,
   UnauthorizedException,
   Logger
 } from "@nestjs/common";
@@ -34,6 +35,38 @@ export type PaymentRecord = {
 function getBasicAuthHeader(keyId: string, keySecret: string) {
   return `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`;
 }
+
+/** Constant-time comparison; length mismatch is a mismatch, never an exception. */
+export function timingSafeEqualString(expected: string, given: unknown): boolean {
+  if (typeof given !== "string" || !given) return false;
+  const expectedBuffer = Buffer.from(expected);
+  const givenBuffer = Buffer.from(given);
+  return expectedBuffer.length === givenBuffer.length && crypto.timingSafeEqual(expectedBuffer, givenBuffer);
+}
+
+type RazorpayWebhookEntity = {
+  id?: string;
+  order_id?: string;
+  amount?: number;
+  amount_paid?: number;
+  currency?: string;
+  status?: string;
+};
+
+type RazorpayWebhookEvent = {
+  event?: string;
+  payload?: {
+    payment?: { entity?: RazorpayWebhookEntity };
+    order?: { entity?: RazorpayWebhookEntity };
+  };
+};
+
+export type RazorpayWebhookResult = {
+  received: true;
+  event: string;
+  status?: PaymentRecord["status"];
+  ignored?: string;
+};
 
 @Injectable()
 export class PaymentsService {
@@ -227,7 +260,7 @@ export class PaymentsService {
       .update(`${body.orderId}|${body.paymentId}`)
       .digest("hex");
 
-    const isValidSignature = expected === body.signature;
+    const isValidSignature = timingSafeEqualString(expected, body.signature?.toLowerCase());
     if (!isValidSignature) {
       return { isValid: false, reason: "Signature mismatch" };
     }
@@ -268,6 +301,90 @@ export class PaymentsService {
       status: record?.status ?? "captured",
       paymentRecordId: record?.id
     };
+  }
+
+  /**
+   * Razorpay webhook (no user session; the HMAC over the exact raw body is the
+   * authentication). Fails closed when RAZORPAY_WEBHOOK_SECRET is unset.
+   * Idempotent: replays and out-of-order events never downgrade a captured
+   * payment, and unknown events/orders are acknowledged so Razorpay stops
+   * retrying deliveries we cannot act on.
+   */
+  async handleRazorpayWebhook(
+    rawBody: Buffer | string | undefined,
+    signature: string | undefined
+  ): Promise<RazorpayWebhookResult> {
+    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    if (!webhookSecret) {
+      throw new ServiceUnavailableException("Razorpay webhook is not configured on the server.");
+    }
+    if (!rawBody || rawBody.length === 0) {
+      // Missing raw body means server misconfiguration, not a bad sender:
+      // 503 lets Razorpay retry once raw-body capture is fixed.
+      throw new ServiceUnavailableException("Razorpay webhook raw body is unavailable.");
+    }
+    const expected = crypto.createHmac("sha256", webhookSecret).update(rawBody).digest("hex");
+    if (!timingSafeEqualString(expected, signature?.toLowerCase())) {
+      throw new UnauthorizedException("Invalid webhook signature.");
+    }
+
+    let event: RazorpayWebhookEvent;
+    try {
+      event = JSON.parse(rawBody.toString()) as RazorpayWebhookEvent;
+    } catch {
+      throw new BadRequestException("Invalid webhook payload.");
+    }
+
+    const eventName = event.event ?? "";
+    const payment = event.payload?.payment?.entity;
+    const order = event.payload?.order?.entity;
+    const isCapture = eventName === "payment.captured" || eventName === "order.paid";
+    const isFailure = eventName === "payment.failed";
+    if (!isCapture && !isFailure) {
+      return { received: true, event: eventName, ignored: "unsupported_event" };
+    }
+
+    const orderId = payment?.order_id ?? order?.id;
+    const paymentId = payment?.id;
+    if (!orderId) {
+      this.logger.warn(`Razorpay webhook ${eventName} without an order id; ignoring.`);
+      return { received: true, event: eventName, ignored: "missing_order_id" };
+    }
+
+    const record = await this.getPaymentRecord(orderId);
+    if (!record) {
+      this.logger.warn(`Razorpay webhook ${eventName} for unknown order ${orderId}; ignoring.`);
+      return { received: true, event: eventName, ignored: "unknown_order" };
+    }
+
+    // The signature proves Razorpay sent this; a mismatch with our record means
+    // inconsistent data, so never move the record on it.
+    const amountPaise = payment?.amount ?? order?.amount_paid ?? order?.amount;
+    if (amountPaise !== undefined && Number(amountPaise) !== Math.round(record.amount * 100)) {
+      this.logger.warn(`Razorpay webhook ${eventName} amount mismatch for order ${orderId}; ignoring.`);
+      return { received: true, event: eventName, status: record.status, ignored: "amount_mismatch" };
+    }
+    const currency = payment?.currency ?? order?.currency;
+    if (currency && currency !== record.currency) {
+      this.logger.warn(`Razorpay webhook ${eventName} currency mismatch for order ${orderId}; ignoring.`);
+      return { received: true, event: eventName, status: record.status, ignored: "currency_mismatch" };
+    }
+
+    if (record.status === "captured") {
+      return { received: true, event: eventName, status: "captured", ignored: "already_captured" };
+    }
+    if (isFailure && record.status === "failed" && record.paymentId === paymentId) {
+      return { received: true, event: eventName, status: "failed", ignored: "already_failed" };
+    }
+
+    record.status = isCapture ? "captured" : "failed";
+    if (paymentId) record.paymentId = paymentId;
+    const now = new Date().toISOString();
+    if (isCapture) record.verifiedAt = now;
+    record.updatedAt = now;
+    // Conditional on not-captured so a racing capture is never overwritten.
+    await this.updatePaymentRecord(record, { onlyIfStatusNot: "captured" });
+    return { received: true, event: eventName, status: record.status };
   }
 
   public async getPaymentRecord(orderId: string): Promise<PaymentRecord | undefined> {
@@ -326,17 +443,24 @@ export class PaymentsService {
     }
   }
 
-  private async updatePaymentRecord(record: PaymentRecord): Promise<void> {
+  private async updatePaymentRecord(
+    record: PaymentRecord,
+    options: { onlyIfStatusNot?: PaymentRecord["status"] } = {}
+  ): Promise<void> {
     const client = this.supabaseAdmin.getClient();
-    const { error } = await client
+    let query = client
       .from("payment_records")
       .update({
         status: record.status,
         razorpay_payment_id: record.paymentId ?? null,
-        verified_at: record.verifiedAt ?? new Date().toISOString(),
+        verified_at: record.verifiedAt ?? null,
         updated_at: new Date().toISOString()
       })
       .eq("razorpay_order_id", record.orderId);
+    if (options.onlyIfStatusNot) {
+      query = query.neq("status", options.onlyIfStatusNot);
+    }
+    const { error } = await query;
 
     if (error) {
       this.logger.error(`Database error updating payment record for order ${record.orderId}: ${error.message}`);

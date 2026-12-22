@@ -1,4 +1,4 @@
-import test, { describe } from "node:test";
+import test, { afterEach, describe } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { PaymentsService } from "./payments.service";
@@ -36,13 +36,19 @@ function createMockSupabaseAdmin(mockDataMap: Record<string, any[]> = {}): Supab
           records.push(row);
           return { data: row, error: null };
         },
-        update: (updates: any) => ({
-          eq: async (col: string, val: any) => {
-            const item = records.find((r) => r[col] === val);
-            if (item) Object.assign(item, updates);
-            return { data: item || null, error: null };
-          }
-        })
+        update: (updates: any) => {
+          const filters: Array<(row: any) => boolean> = [];
+          const chain: any = {
+            eq: (col: string, val: any) => (filters.push((row) => row[col] === val), chain),
+            neq: (col: string, val: any) => (filters.push((row) => row[col] !== val), chain),
+            then: (resolve: (value: unknown) => unknown) => {
+              const item = records.find((row) => filters.every((filter) => filter(row)));
+              if (item) Object.assign(item, updates);
+              return Promise.resolve({ data: item || null, error: null }).then(resolve);
+            }
+          };
+          return chain;
+        }
       };
     }
   };
@@ -271,5 +277,152 @@ describe("PaymentsService Fail-Closed Security & Integrity Controls", () => {
     assert.equal(res2.isValid, true);
     assert.equal(res1.status, "captured");
     assert.equal(res2.status, "captured");
+  });
+});
+
+describe("Razorpay webhook", () => {
+  const webhookSecret = "whsec_test_123";
+
+  afterEach(() => {
+    delete process.env.RAZORPAY_WEBHOOK_SECRET;
+  });
+
+  function signed(event: Record<string, unknown>, secret = webhookSecret) {
+    const rawBody = Buffer.from(JSON.stringify(event));
+    const signature = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
+    return { rawBody, signature };
+  }
+
+  function recordRow(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "pay_rec_webhook",
+      tenant_id: "tenant_a_123",
+      user_id: "app_user_tenant_a",
+      razorpay_order_id: "order_webhook_1",
+      razorpay_payment_id: null,
+      amount: 1500,
+      currency: "INR",
+      purpose: "wallet_topup",
+      status: "created",
+      verified_at: null,
+      created_at: new Date().toISOString(),
+      ...overrides
+    };
+  }
+
+  function paymentEvent(event: string, overrides: Record<string, unknown> = {}) {
+    return {
+      event,
+      payload: {
+        payment: {
+          entity: {
+            id: "pay_webhook_1",
+            order_id: "order_webhook_1",
+            amount: 150000,
+            currency: "INR",
+            ...overrides
+          }
+        }
+      }
+    };
+  }
+
+  test("fails closed when the webhook secret is not configured", async () => {
+    delete process.env.RAZORPAY_WEBHOOK_SECRET;
+    const service = new PaymentsService(createMockSupabaseAdmin({ payment_records: [recordRow()] }));
+    const { rawBody, signature } = signed(paymentEvent("payment.captured"));
+    await assert.rejects(
+      () => service.handleRazorpayWebhook(rawBody, signature),
+      /webhook is not configured/
+    );
+  });
+
+  test("rejects a bad signature without touching the record", async () => {
+    process.env.RAZORPAY_WEBHOOK_SECRET = webhookSecret;
+    const rows = [recordRow()];
+    const service = new PaymentsService(createMockSupabaseAdmin({ payment_records: rows }));
+    const { rawBody } = signed(paymentEvent("payment.captured"), "wrong_secret");
+    const { signature } = signed(paymentEvent("payment.captured"));
+    // Signature is valid for a different body than the one presented.
+    await assert.rejects(
+      () => service.handleRazorpayWebhook(Buffer.from(JSON.stringify(paymentEvent("payment.failed"))), signature),
+      /Invalid webhook signature/
+    );
+    await assert.rejects(
+      () => service.handleRazorpayWebhook(rawBody, "00".repeat(32)),
+      /Invalid webhook signature/
+    );
+    assert.equal(rows[0].status, "created");
+  });
+
+  test("payment.captured marks the record captured and replays are idempotent", async () => {
+    process.env.RAZORPAY_WEBHOOK_SECRET = webhookSecret;
+    const rows = [recordRow()];
+    const service = new PaymentsService(createMockSupabaseAdmin({ payment_records: rows }));
+    const { rawBody, signature } = signed(paymentEvent("payment.captured"));
+
+    const first = await service.handleRazorpayWebhook(rawBody, signature);
+    assert.equal(first.status, "captured");
+    assert.equal(rows[0].status, "captured");
+    assert.equal(rows[0].razorpay_payment_id, "pay_webhook_1");
+    assert.ok(rows[0].verified_at);
+
+    const replay = await service.handleRazorpayWebhook(rawBody, signature);
+    assert.equal(replay.status, "captured");
+    assert.equal(replay.ignored, "already_captured");
+
+    // A late failure event must never downgrade a captured payment.
+    const lateFailure = signed(paymentEvent("payment.failed", { id: "pay_webhook_late" }));
+    const result = await service.handleRazorpayWebhook(lateFailure.rawBody, lateFailure.signature);
+    assert.equal(result.status, "captured");
+    assert.equal(rows[0].status, "captured");
+    assert.equal(rows[0].razorpay_payment_id, "pay_webhook_1");
+  });
+
+  test("payment.failed then order.paid ends captured", async () => {
+    process.env.RAZORPAY_WEBHOOK_SECRET = webhookSecret;
+    const rows = [recordRow()];
+    const service = new PaymentsService(createMockSupabaseAdmin({ payment_records: rows }));
+
+    const failed = signed(paymentEvent("payment.failed"));
+    const failedResult = await service.handleRazorpayWebhook(failed.rawBody, failed.signature);
+    assert.equal(failedResult.status, "failed");
+    assert.equal(rows[0].verified_at, null);
+
+    const paid = signed({
+      event: "order.paid",
+      payload: {
+        order: { entity: { id: "order_webhook_1", amount_paid: 150000, currency: "INR" } },
+        payment: { entity: { id: "pay_webhook_2", order_id: "order_webhook_1", amount: 150000, currency: "INR" } }
+      }
+    });
+    const paidResult = await service.handleRazorpayWebhook(paid.rawBody, paid.signature);
+    assert.equal(paidResult.status, "captured");
+    assert.equal(rows[0].razorpay_payment_id, "pay_webhook_2");
+  });
+
+  test("ignores unknown events, unknown orders and amount mismatches", async () => {
+    process.env.RAZORPAY_WEBHOOK_SECRET = webhookSecret;
+    const rows = [recordRow()];
+    const service = new PaymentsService(createMockSupabaseAdmin({ payment_records: rows }));
+
+    const unknownEvent = signed({ event: "refund.created", payload: {} });
+    assert.equal(
+      (await service.handleRazorpayWebhook(unknownEvent.rawBody, unknownEvent.signature)).ignored,
+      "unsupported_event"
+    );
+
+    const unknownOrder = signed(paymentEvent("payment.captured", { order_id: "order_nope" }));
+    assert.equal(
+      (await service.handleRazorpayWebhook(unknownOrder.rawBody, unknownOrder.signature)).ignored,
+      "unknown_order"
+    );
+
+    const mismatch = signed(paymentEvent("payment.captured", { amount: 100 }));
+    assert.equal(
+      (await service.handleRazorpayWebhook(mismatch.rawBody, mismatch.signature)).ignored,
+      "amount_mismatch"
+    );
+    assert.equal(rows[0].status, "created");
   });
 });

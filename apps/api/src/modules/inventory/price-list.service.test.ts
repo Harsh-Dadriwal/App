@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
+import { generateKeyPairSync } from "node:crypto";
 import { PriceListService, priceListItemKey } from "./price-list.service";
 
 type Row = Record<string, any>;
@@ -11,8 +12,19 @@ const tallyExport = `{
  "EWFINAL": 38, "EWCLSTK": "0 pcs"
 }`;
 
+let serviceAccountKey: string | null = null;
+
 function setup() {
-  process.env.GOOGLE_DRIVE_PRODUCTS_URL = "https://drive.google.com/uc?id=x";
+  serviceAccountKey ??= generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
+    type: "pkcs8",
+    format: "pem"
+  }) as string;
+  process.env.PRICE_LIST_DRIVE_FILE_ID = "drive-file-123";
+  process.env.GOOGLE_SERVICE_ACCOUNT_JSON = JSON.stringify({
+    client_email: "price-list@test.iam.gserviceaccount.com",
+    private_key: serviceAccountKey
+  });
+  let fetchCalls = 0;
   const tables: Record<string, Row[]> = { price_list_items: [], price_list_sync_state: [], price_list_categories: [] };
   let rpcCalls = 0;
   const table = (name: string) => {
@@ -48,14 +60,24 @@ function setup() {
       return { data: args.p_items.length, error: null };
     }
   };
-  globalThis.fetch = (async () => new Response(tallyExport, { headers: { "content-type": "application/octet-stream" } })) as typeof fetch;
+  globalThis.fetch = (async (url: any, init: any) => {
+    fetchCalls += 1;
+    if (String(url).includes("oauth2.googleapis.com/token")) {
+      return Response.json({ access_token: "test-drive-token", expires_in: 3600 });
+    }
+    assert.match(String(url), /drive\/v3\/files\/drive-file-123\?alt=media/);
+    assert.equal(init?.headers?.Authorization, "Bearer test-drive-token");
+    return new Response(tallyExport, { headers: { "content-type": "application/octet-stream" } });
+  }) as typeof fetch;
   const service = new PriceListService({ getClient: () => client } as any);
-  return { service, tables, rpcCalls: () => rpcCalls };
+  return { service, tables, rpcCalls: () => rpcCalls, fetchCalls: () => fetchCalls };
 }
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = realFetch;
+  delete process.env.PRICE_LIST_DRIVE_FILE_ID;
+  delete process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
 });
 
 describe("Price list sync and views", () => {
@@ -106,16 +128,12 @@ describe("Price list sync and views", () => {
     assert.equal(found.get(key)?.outOfStock, true);
     assert.equal(found.get("missing"), undefined);
   });
-});
-
-describe("Google Drive links", () => {
-  it("turns any share link into the direct download address", async () => {
-    const { driveDownloadUrl } = await import("./price-list.service");
-    const direct = "https://drive.usercontent.google.com/download?id=1AD-HhCEbtpzAX2kVsQXWbJkNqi_bo3NT&export=download&confirm=t";
-    assert.equal(driveDownloadUrl("https://drive.google.com/file/d/1AD-HhCEbtpzAX2kVsQXWbJkNqi_bo3NT/view?usp=drive_link"), direct);
-    assert.equal(driveDownloadUrl("https://drive.google.com/uc?export=download&id=1AD-HhCEbtpzAX2kVsQXWbJkNqi_bo3NT"), direct);
-    assert.equal(driveDownloadUrl("https://drive.google.com/open?id=1AD-HhCEbtpzAX2kVsQXWbJkNqi_bo3NT"), direct);
-    assert.equal(driveDownloadUrl("1AD-HhCEbtpzAX2kVsQXWbJkNqi_bo3NT"), direct);
-    assert.equal(driveDownloadUrl("https://example.com/prices.json"), "https://example.com/prices.json");
+  it("fails clearly without fetching when the service account is not configured", async () => {
+    const { service, fetchCalls } = setup();
+    delete process.env.PRICE_LIST_DRIVE_FILE_ID;
+    delete process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+    assert.equal(service.isConfigured(), false);
+    await assert.rejects(() => service.sync("t1"), /PRICE_LIST_DRIVE_FILE_ID and GOOGLE_SERVICE_ACCOUNT_JSON/);
+    assert.equal(fetchCalls(), 0);
   });
 });
