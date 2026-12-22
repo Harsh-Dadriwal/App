@@ -13,6 +13,7 @@ import {
 } from "@mahalaxmi/core/auth";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
+import { clearSupabaseSecureStorage } from "@/lib/secure-storage";
 import { clearQueryCache, setQueryCacheScope } from "@mahalaxmi/core/hooks/query-cache";
 import { configureShopStorage } from "@mahalaxmi/core/hooks/shop-store";
 import { unregisterPushNotifications } from "@/lib/notifications";
@@ -252,9 +253,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     } finally {
       // If the request was slow or failed, the saved session would sign the person back in.
+      // Sessions live in SecureStore now; also sweep any legacy AsyncStorage copies.
       try {
+        await clearSupabaseSecureStorage();
         const keys = await AsyncStorage.getAllKeys();
-        const authKeys = keys.filter((key) => key.startsWith("sb-") && key.endsWith("-auth-token"));
+        const authKeys = keys.filter((key) => key.startsWith("sb-") && key.includes("-auth-token"));
         if (authKeys.length) await AsyncStorage.multiRemove(authKeys);
       } catch {
         // Nothing more to clean up.

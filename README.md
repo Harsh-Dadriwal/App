@@ -7,8 +7,8 @@ This repository contains the full-stack architecture for a multi-tenant SaaS ope
 The platform uses a modern, hybrid data-fetching model. The **Next.js Frontend** connects directly to the **Supabase PostgREST API** for lightning-fast reads and simple writes protected by Row Level Security (RLS). Complex workflows and background tasks are routed through the **NestJS Backend**.
 
 ### 1. Frontend: Next.js (App Router)
-- **Framework**: React 18 / Next.js 14+ (App Router).
-- **Styling**: Tailwind CSS with custom utility classes.
+- **Framework**: Next.js 15.5.29 (App Router) / React 19.0.0, TypeScript 5.8.3 (see root `package.json`).
+- **Styling**: Custom CSS (`app/globals.css`); no CSS framework.
 - **Routing**: A catch-all role-based routing architecture (`app/[role]/[[...slug]]/page.tsx`) that dynamically serves localized dashboards for:
   - `admin` (Platform Management)
   - `customer` (Procurement, Fintech, Project Approvals)
@@ -30,7 +30,11 @@ The platform uses a modern, hybrid data-fetching model. The **Next.js Frontend**
   - `QueueService`: Uses Redis + BullMQ to handle background asynchronous tasks (e.g., syncing inventory, generating reports).
 - **Hosting**: Deployed as a Dockerized container on Railway.
 
-### 4. Infrastructure Services
+### 4. Mobile App: Expo (`mobile/`)
+- **Framework**: Expo SDK ~57 / React Native 0.86.3 / React 19.2.3, TypeScript ~6.0.3 (see `mobile/package.json`). Installed separately from the root workspace (`cd mobile && npm install`).
+- **Auth storage**: Supabase sessions are kept in the platform keystore via `expo-secure-store` (chunked, see `mobile/src/lib/secure-storage.ts`); AsyncStorage holds only non-sensitive caches.
+
+### 5. Infrastructure Services
 - **Authentication**: Supabase Auth (JWT based).
 - **Payments**: Razorpay. The Next.js API acts as the secure intermediary to construct orders and verify signatures.
 - **Storage**: Cloudflare R2 (S3-compatible API) for blazing fast, cost-effective image and document storage.
@@ -51,17 +55,18 @@ The platform uses a modern, hybrid data-fetching model. The **Next.js Frontend**
 ## 💻 Running Locally
 
 ### Prerequisites
-- Node.js (v18+)
+- Node.js 22 (pinned in `.nvmrc`; `engines` in `package.json` requires `>=22`, matching CI). With nvm: `nvm use`.
 - Postgres Database (Supabase)
 - Redis (Optional, for BullMQ)
 
 ### Setup
 1. Copy `.env.example` to `.env` and fill in your Supabase and Razorpay credentials.
-2. Run `npm install` from the root directory.
+2. Run `npm install` from the root directory. For the mobile app, also run `npm install` inside `mobile/`.
 
 ### Running the Application
 - **Frontend Only**: Run `npm run dev` in the root. The app will fetch data directly from Supabase. Payments will work via Next.js API routes.
 - **Backend API**: Navigate to `apps/api` and run `npm run start:dev`. Required only for background workflows and specific data aggregations.
+- **Checks**: `npm run typecheck` (web + shared core), `npm run typecheck:mobile` (Expo app), `npm run build` (web production build). There is no ESLint setup in this repo, so there is no lint script.
 
 ## Price list
 
